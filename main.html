@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Judge QA Portal</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif; background: #020617; color: white; min-height: 100vh; }
+    .container { padding: 16px; max-width: 600px; margin: 0 auto; }
+    .box { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); border-radius: 20px; padding: 20px; margin-bottom: 20px; border: 1px solid rgba(255,255,255,0.1); }
+    
+    label { display: block; font-size: 11px; color: #94a3b8; margin-bottom: 4px; }
+    input, select, textarea { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.3); color: white; font-size: 16px; outline: none; margin-bottom: 12px; }
+    textarea { height: 100px; resize: none; }
+
+    /* 検索エリア */
+    .search-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 10px; }
+    .tag-container { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .tag-btn { padding: 6px 12px; border-radius: 6px; font-size: 12px; cursor: pointer; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.1); color: #cbd5e1; }
+    .tag-btn.active { background: #6366f1; color: white; }
+    .tag-btn.reg-selected { background: #10b981; color: white; }
+
+    /* QAカードデザイン */
+    .card { background: #ffffff; color: #1a1a1a; border-radius: 8px; padding: 24px; margin-bottom: 20px; border-bottom: 2px solid #e2e8f0; animation: fadeIn 0.3s ease; position: relative; }
+    .qa-section { display: flex; gap: 16px; margin-bottom: 16px; }
+    .qa-label { font-size: 24px; font-weight: 900; font-style: italic; font-family: serif; min-width: 24px; line-height: 1; }
+    .label-q { color: #000; }
+    .label-a { color: #000; }
+    .qa-text { font-size: 15px; line-height: 1.6; flex: 1; }
+    .qa-text.q { font-weight: bold; }
+    .qa-divider { height: 1px; background: #e2e8f0; margin: 16px 0; }
+
+    /* カードフッター */
+    .card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 15px; border-top: 1px solid #f1f5f9; padding-top: 12px; }
+    .badge { font-size: 10px; background: #f1f5f9; color: #64748b; padding: 2px 8px; border-radius: 4px; border: 1px solid #e2e8f0; }
+    .author-tag { font-size: 11px; color: #94a3b8; margin-left: auto; }
+    
+    .card-actions { display: flex; gap: 10px; margin-top: 10px; width: 100%; justify-content: flex-end; }
+    .action-icon { background: none; border: 1px solid #e2e8f0; padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; color: #64748b; }
+    .action-icon.fav-active { color: #f59e0b; border-color: #f59e0b; background: #fffbeb; }
+
+    .submit-btn { width: 100%; padding: 15px; border-radius: 12px; border: none; background: #10b981; color: white; font-weight: bold; cursor: pointer; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; } }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div style="text-align: right; margin-bottom: 12px;">
+    <button onclick="toggleForm()" id="toggleBtn" style="background:none; border:1px solid #475569; color:#94a3b8; padding:8px 16px; border-radius:10px; cursor:pointer; font-size:12px;">＋ QAを新規登録</button>
+  </div>
+
+  <div id="regForm" class="box" style="display: none;">
+    <h3 style="margin-top:0;">QA新規登録</h3>
+    <label>質問 (Q)</label><textarea id="inQuestion" placeholder="相手の《○○》がバトルゾーンにいる状況です..."></textarea>
+    <label>回答 (A)</label><textarea id="inAnswer" placeholder="はい、2枚ともマナゾーンに置かれます..."></textarea>
+    <label>公式URL (参考リンク)</label><input id="inUrl" placeholder="https://...">
+    <label>タグを選択</label>
+    <div id="regTagBox" class="tag-container"></div>
+    <label style="margin-top:15px;">執筆筆者</label><select id="inAuthor"></select>
+    <button class="submit-btn" onclick="submitData()">スプレッドシートに保存</button>
+    <div id="status" style="text-align:center; font-size:12px; margin-top:10px;"></div>
+  </div>
+
+  <div class="box">
+    <div class="search-grid">
+      <div><label>検索ワード</label><input id="searchQuery" placeholder="カード名など..." style="margin-bottom:0;"></div>
+      <div><label>筆者</label><select id="searchAuthor" style="margin-bottom:0;"><option value="">全員</option></select></div>
+    </div>
+    <div id="searchTagBox" class="tag-container"></div>
+    <div style="display:flex; gap:8px; margin-top:15px;">
+      <button id="showAllBtn" class="tag-btn active" style="flex:1" onclick="setFilter('all')">すべて表示</button>
+      <button id="showFavBtn" class="tag-btn" style="flex:1" onclick="setFilter('fav')">⭐ 保存済み</button>
+    </div>
+  </div>
+
+  <div id="results"></div>
+</div>
+
+<script>
+  const API_URL = "YOUR_GAS_URL_HERE";
+  const tagsList = ["QA", "ルール", "トラブル", "初心者", "運営", "フロアルール"];
+  let selectedRegTags = new Set();
+  let currentFilter = 'all';
+  let myFavorites = JSON.parse(localStorage.getItem('judge_qa_fav') || '[]');
+
+  window.onload = async () => {
+    const regBox = document.getElementById("regTagBox");
+    const searchBox = document.getElementById("searchTagBox");
+
+    tagsList.forEach(t => {
+      const rb = document.createElement("div");
+      rb.className = "tag-btn"; rb.textContent = t;
+      rb.onclick = () => { rb.classList.toggle("reg-selected"); selectedRegTags.has(t) ? selectedRegTags.delete(t) : selectedRegTags.add(t); };
+      regBox.appendChild(rb);
+
+      const sb = document.createElement("div");
+      sb.className = "tag-btn"; sb.textContent = t;
+      sb.onclick = () => { document.getElementById("searchQuery").value = (document.getElementById("searchQuery").value === t) ? "" : t; doSearch(); };
+      searchBox.appendChild(sb);
+    });
+
+    try {
+      const res = await fetch(`${API_URL}?type=authors`);
+      const authors = await res.json();
+      authors.forEach(name => {
+        document.getElementById("inAuthor").add(new Option(name, name));
+        document.getElementById("searchAuthor").add(new Option(name, name));
+      });
+    } catch(e) {}
+  };
+
+  function setFilter(mode) {
+    currentFilter = mode;
+    document.getElementById('showAllBtn').classList.toggle('active', mode === 'all');
+    document.getElementById('showFavBtn').classList.toggle('active', mode === 'fav');
+    doSearch();
+  }
+
+  function toggleFav(url) {
+    if (myFavorites.includes(url)) myFavorites = myFavorites.filter(u => u !== url);
+    else myFavorites.push(url);
+    localStorage.setItem('judge_qa_fav', JSON.stringify(myFavorites));
+    doSearch();
+  }
+
+  async function sendLike(rowNum, btn) {
+    btn.disabled = true;
+    const res = await fetch(API_URL, { method: "POST", body: JSON.stringify({ type: "like", rowNum }) });
+    const result = await res.json();
+    if (result.status === "success") {
+      btn.querySelector('.l-cnt').textContent = result.newLikes;
+      btn.style.color = "#f472b6";
+    }
+  }
+
+  function toggleForm() {
+    const f = document.getElementById("regForm");
+    f.style.display = (f.style.display === "none") ? "block" : "none";
+  }
+
+  let timer;
+  document.getElementById("searchQuery").oninput = () => { clearTimeout(timer); timer = setTimeout(doSearch, 400); };
+  document.getElementById("searchAuthor").onchange = doSearch;
+
+  async function doSearch() {
+    const q = document.getElementById("searchQuery").value.trim();
+    const author = document.getElementById("searchAuthor").value;
+    const resDiv = document.getElementById("results");
+
+    document.querySelectorAll("#searchTagBox .tag-btn").forEach(btn => btn.classList.toggle("active", btn.textContent === q));
+
+    if (!q && !author && currentFilter === 'all') { resDiv.innerHTML = ""; return; }
+    resDiv.innerHTML = `<div style="text-align:center; padding:20px; color:#6366f1;">検索中...</div>`;
+
+    try {
+      const response = await fetch(`${API_URL}?keyword=${encodeURIComponent(q)}&author=${encodeURIComponent(author)}`);
+      let data = await response.json();
+      if (currentFilter === 'fav') data = data.filter(item => myFavorites.includes(item.url));
+
+      resDiv.innerHTML = "";
+      data.forEach(item => {
+        const isFav = myFavorites.includes(item.url);
+        const tagsHtml = item.tags ? item.tags.split(',').map(t => `<span class="badge">${t.trim()}</span>`).join('') : '';
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="qa-section">
+            <div class="qa-label label-q">Q</div>
+            <div class="qa-text q">${item.question}</div>
+          </div>
+          <div class="qa-divider"></div>
+          <div class="qa-section">
+            <div class="qa-label label-a">A</div>
+            <div class="qa-text">${item.answer.replace(/\n/g, '<br>')}</div>
+          </div>
+          <div class="card-meta">
+            ${tagsHtml}
+            <div class="author-tag">👤 ${item.author}</div>
+          </div>
+          <div class="card-actions">
+            <button class="action-icon" onclick="sendLike(${item.rowNum}, this)">❤️ <span class="l-cnt">${item.likes}</span></button>
+            <button class="action-icon ${isFav ? 'fav-active' : ''}" onclick="toggleFav('${item.url}')">${isFav ? '★ 保存済み' : '☆ 保存'}</button>
+            ${item.url ? `<a href="${item.url}" target="_blank" class="action-icon" style="text-decoration:none;">公式 ↗</a>` : ''}
+          </div>
+        `;
+        resDiv.appendChild(card);
+      });
+    } catch (e) { resDiv.innerHTML = "エラー"; }
+  }
+
+  async function submitData() {
+    const question = document.getElementById("inQuestion").value;
+    const answer = document.getElementById("inAnswer").value;
+    const url = document.getElementById("inUrl").value;
+    const author = document.getElementById("inAuthor").value;
+    if (!question || !answer) return alert("質問と回答は必須です");
+    
+    document.getElementById("status").textContent = "保存中...";
+    const res = await fetch(API_URL, {
+      method: "POST",
+      body: JSON.stringify({ question, answer, url, author, tags: Array.from(selectedRegTags).join(', ') })
+    });
+    if ((await res.json()).status === "success") {
+      alert("登録完了しました！");
+      location.reload();
+    }
+  }
+</script>
+</body>
+</html>
